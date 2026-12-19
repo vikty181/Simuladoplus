@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Importe provas em PDF, revise as questões e associe o gabarito.">
+  <title>Importar prova em PDF | Simulado+</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="marca"><span class="marca-bolha" aria-hidden="true"></span><div><strong>Simulado+</strong><small>Importar prova em PDF</small></div></div>
+    <nav aria-label="Navegação" id="nav"><a href="index.html#banco">← Voltar ao banco de questões</a></nav>
+  </header>
+  <main class="pagina importador">
+    <div class="intro">
+      <span class="tag">IMPORTAÇÃO ASSISTIDA</span>
+      <h1>Transforme uma prova em questões</h1>
+      <p>Escolha o PDF da prova (arquivo ou link), informe o gabarito e revise o que foi detectado antes de adicionar ao banco.</p>
+    </div>
+    <div class="aviso-importador">
+      <strong>Importante:</strong> a extração é automática, mas PDFs têm layouts diferentes. Questões com imagens, tabelas ou digitalizações podem precisar de correção manual, e o sistema não inventa enunciados nem gabaritos. Use só materiais cuja reprodução seja permitida.
+    </div>
+
+    <section class="painel-importador">
+      <h2>1. Fonte da prova</h2>
+      <label>Arquivo PDF (recomendado)
+        <input id="arquivo" type="file" accept=".pdf,.txt,application/pdf,text/plain">
+      </label>
+      <label>Ou link direto para o PDF
+        <input id="pdf-url" type="url" placeholder="https://site.oficial.br/prova-ssa-2025.pdf" autocomplete="url">
+      </label>
+      <div class="campos-duplos">
+        <label>Etapa
+          <select id="etapa"></select>
+        </label>
+        <label>Ano da prova
+          <input id="ano" type="number" min="2000" max="2100" placeholder="2026">
+        </label>
+        <label>Matéria padrão
+          <input id="materia" type="text" list="dl-mat" placeholder="Escolha ou digite">
+          <datalist id="dl-mat"></datalist>
+        </label>
+      </div>
+      <div class="acoes-linha">
+        <button class="btn primario" type="button" id="btn-extrair">Ler PDF e separar questões</button>
+        <span id="status-pdf" role="status" aria-live="polite"></span>
+      </div>
+      <details class="ajuda">
+        <summary>Já tenho o texto? Colar manualmente</summary>
+        <label>Texto da prova
+          <textarea id="texto-manual" rows="7" placeholder="Cole aqui o texto extraído da prova..."></textarea>
+        </label>
+        <button class="btn" type="button" id="btn-processar-texto">Separar questões do texto</button>
+      </details>
+    </section>
+
+    <section class="painel-importador">
+      <h2>2. Gabarito da prova</h2>
+      <p class="nota" style="margin:0">Aceita formatos como <code>01-C, 02-A, 03-E</code>, <code>Questão 1: C</code> ou apenas a sequência <code>CAEBD…</code>.</p>
+      <label>Gabarito
+        <textarea id="gabarito" rows="4" placeholder="Ex.: 1-C, 2-A, 3-E, 4-B..."></textarea>
+      </label>
+      <div class="acoes-linha">
+        <button class="btn" type="button" id="btn-aplicar-gabarito">Aplicar gabarito</button>
+        <span id="status-gabarito" role="status"></span>
+      </div>
+      <p class="nota" style="margin:0">Questões sem resposta confirmada não são importadas. Confira com o gabarito oficial (atenção a questões anuladas ou alteradas).</p>
+    </section>
+
+    <section class="painel-importador" id="painel-preview" hidden>
+      <div class="cabecalho-preview">
+        <div><h2>3. Revise as questões detectadas</h2><p id="resumo-preview" class="nota" style="margin:0"></p></div>
+        <div class="acoes-linha">
+          <button class="btn suave" type="button" id="btn-exportar-rascunho">Baixar JSON</button>
+          <button class="btn primario" type="button" id="btn-salvar-questoes">Adicionar questões válidas ao banco</button>
+        </div>
+      </div>
+      <div id="lista-preview"></div>
+    </section>
+    <footer class="rodape-importador"><a href="index.html#banco">← Voltar ao Simulado+</a><span>Revise sempre a extração antes de usar as questões em simulados.</span></footer>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="js/data.js"></script>
+  <script src="js/pdf-texto.js"></script>
+  <script src="js/importador.js"></script>
+</body>
+</html>

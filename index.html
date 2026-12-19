@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulado+ | SSA 1, 2 e 3, ENEM e personalizado</title>
+  <meta name="description" content="Simulados, banco de questões, caderno de erros e geração de questões com IA a partir do edital: SSA 1, SSA 2, SSA 3, ENEM e provas personalizadas.">
+
+  <!-- Fontes (opcional: se estiver sem internet, o site usa fontes do sistema) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="topo">
+    <div class="marca">
+      <span class="marca-bolha" aria-hidden="true"></span>
+      <div>
+        <strong>Simulado+</strong>
+        <small>SSA 1, 2 e 3 · ENEM · Personalizado</small>
+      </div>
+    </div>
+    <div class="topo-dir">
+      <nav id="nav" aria-label="Seções do site">
+        <button type="button" data-view="home" class="ativo">Montar simulado</button>
+        <button type="button" data-view="ia">Gerador IA</button>
+        <button type="button" data-view="banco">Banco de questões</button>
+        <button type="button" data-view="erros">Caderno de erros</button>
+        <button type="button" data-view="historico">Desempenho</button>
+        <a href="importador.html">Importar PDF</a>
+      </nav>
+      <button type="button" id="btn-tema" class="btn mini suave" aria-label="Alternar tema claro/escuro">Tema: automático</button>
+    </div>
+  </header>
+
+  <main id="app"></main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- A ordem importa: dados → núcleo → telas → IA -->
+  <script src="js/data.js"></script>
+  <script src="js/programas.js"></script>
+  <script src="js/questoes.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/view-home.js"></script>
+  <script src="js/view-banco.js"></script>
+  <script src="js/view-desempenho.js"></script>
+  <script src="js/pdf-texto.js"></script>
+  <script src="js/ia-core.js"></script>
+  <script src="js/ia.js"></script>
+</body>
+</html>
