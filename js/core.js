@@ -145,8 +145,9 @@
     if (!q || typeof q !== "object") return "formato inválido";
     const etapa = etapaDe(q);
     const mat = String(q.materia || "").trim();
-    if (!mat) return "sem matéria";
-    if (etapa !== "Personalizado" && !MATERIA_AREA[mat]) {
+    const soArea = !mat && etapa !== "Personalizado" && !!AREA_POR_ID[q.area];
+    if (!mat && !soArea) return "sem matéria ou área de conhecimento";
+    if (mat && etapa !== "Personalizado" && !MATERIA_AREA[mat]) {
       return `matéria desconhecida (“${mat}”). Em ${etapa} use uma matéria da lista, ou escolha a etapa Personalizado`;
     }
     if (!q.enunciado || !String(q.enunciado).trim()) return "sem enunciado";
@@ -161,10 +162,14 @@
   }
 
   function limpar(q, origem) {
+    let materia = String(q.materia || "").trim();
+    let area = AREA_POR_ID[q.area] ? q.area : "";
+    if (MATERIA_AREA[materia]) area = MATERIA_AREA[materia].id;
+    else if (!materia && area && AREA_POR_ID[area].materias.length === 1) materia = AREA_POR_ID[area].materias[0];
     return {
       id: String(q.id),
       etapa: etapaDe(q),
-      materia: String(q.materia).trim(),
+      materia, area,
       ano: q.ano ? Number(q.ano) : null,
       fonte: q.fonte ? String(q.fonte) : "",
       assunto: q.assunto ? String(q.assunto) : "",
@@ -224,7 +229,7 @@
     if (etapa === "Personalizado") {
       return Array.from(new Set(todas().filter(q => q.etapa === "Personalizado").map(q => q.materia))).sort((a, b) => a.localeCompare(b, "pt-BR"));
     }
-    return MATERIAS_PADRAO.slice();
+    return MATERIAS_PADRAO.concat(AREAS_SO_AREA.map(a => AREA_TOKEN(a.id)));
   }
   function areasDaEtapa(etapa) {
     if (etapa === "Personalizado") return [{ ...AREA_PERSONALIZADA, materias: materiasDaEtapa(etapa), sempreLista: true }];
@@ -252,9 +257,18 @@
   }
   function normalizarMaterias(cfg) {
     const disp = materiasDaEtapa(cfg.etapa);
-    if (!Array.isArray(cfg.materias)) { cfg.materias = disp.slice(); return; }
-    const f = cfg.materias.filter(m => disp.includes(m));
-    cfg.materias = (f.length || !cfg.materias.length) ? f : disp.slice();
+    if (!Array.isArray(cfg.tokensVistos)) cfg.tokensVistos = [];
+    // opções "só da área" entram marcadas na primeira vez que aparecem
+    const novos = disp.filter(m => m.startsWith("@area:") && !cfg.tokensVistos.includes(m));
+    // Personalizado ainda sem questões: não mexe na seleção (senão ela seria apagada ao voltar para SSA/ENEM)
+    if (!disp.length && Array.isArray(cfg.materias)) return;
+    if (!Array.isArray(cfg.materias)) { cfg.materias = disp.slice(); }
+    else {
+      novos.forEach(m => cfg.materias.push(m));
+      const f = cfg.materias.filter(m => disp.includes(m));
+      cfg.materias = (f.length || !cfg.materias.length) ? f : disp.slice();
+    }
+    novos.forEach(m => cfg.tokensVistos.push(m));
   }
   const S = SP.S = {
     view: "home",
@@ -268,6 +282,11 @@
   normalizarMaterias(S.cfg);
   SP.normalizarMaterias = normalizarMaterias;
 
+  // chave usada nos filtros: a matéria, ou "@area:id" quando a questão só tem a área
+  const chaveMat = (q) => q.materia || AREA_TOKEN(q.area);
+  function rotuloMateria(q) {
+    return q.materia || (AREA_POR_ID[q.area] ? AREA_CURTO[q.area] + " (só área)" : "—");
+  }
   const usarExemplos = (cfg) => (cfg.exemplos === null
     ? !todas().some(q => !q.exemplo && q.etapa === cfg.etapa)
     : cfg.exemplos);
@@ -279,11 +298,11 @@
       (!q.exemplo || ex) &&
       daEtapa(q, cfg.etapa) &&
       origemOk(q, cfg) &&
-      (ignorarMateria || cfg.materias.includes(q.materia)) &&
+      (ignorarMateria || cfg.materias.includes(chaveMat(q))) &&
       (!cfg.anos.length || cfg.anos.includes(q.ano))
     );
   }
-  Object.assign(SP, { usarExemplos, filtrar });
+  Object.assign(SP, { usarExemplos, filtrar, chaveMat, rotuloMateria });
 
   /* ---------- caderno de erros ---------- */
   const lerErros = () => { const e = lerLS(LS.erros, {}); return e && typeof e === "object" && !Array.isArray(e) ? e : {}; };
@@ -310,10 +329,10 @@
   const ROTULO_DIF = { facil: "Fácil", media: "Média", dificil: "Difícil" };
 
   function tagsQuestao(q) {
-    const area = areaDaMateria(q.materia);
+    const area = AREA_POR_ID[q.area] || areaDaMateria(q.materia);
     return `
-      <span class="tag">${esc(q.materia)}</span>
-      ${q.etapa === "Personalizado" ? "" : `<span class="tag suave">${esc(area.nome)}</span>`}
+      <span class="tag">${esc(q.materia || area.nome)}</span>
+      ${q.etapa === "Personalizado" || !q.materia ? "" : `<span class="tag suave">${esc(area.nome)}</span>`}
       ${q.assunto ? `<span class="tag suave">${esc(q.assunto)}</span>` : ""}
       ${q.ano ? `<span class="tag suave">Prova de ${q.ano}</span>` : ""}
       ${q.dificuldade ? `<span class="tag suave">${ROTULO_DIF[q.dificuldade]}</span>` : ""}
@@ -321,7 +340,7 @@
       ${q.exemplo ? `<span class="tag aviso">Exemplo: não é da UPE</span>` : ""}`;
   }
 
-  function htmlQuestaoRevisao(q, resp) {
+  function htmlQuestaoRevisao(q, resp, marcas) {
     return `
       ${q.texto ? `<div class="texto-base">${esc(q.texto)}</div>` : ""}
       ${q.imagem ? `<figure class="figura"><img src="${esc(q.imagem)}" alt="Figura da questão" loading="lazy"></figure>` : ""}
@@ -333,6 +352,7 @@
           let nota = "";
           if (L === q.gabarito) { cls += " certa"; nota = resp === L ? "Sua resposta e o gabarito" : "Gabarito"; }
           else if (L === resp) { cls += " errada"; nota = "Sua resposta"; }
+          else if (marcas && marcas[L]) { cls += " errada"; nota = `Você marcou ${marcas[L]}×`; }
           return `<div class="${cls}"><span class="bolha">${L}</span><span class="alt-txt">${esc(txt)}</span>${nota ? `<em class="nota-alt">${nota}</em>` : ""}</div>`;
         }).join("")}
       </div>
@@ -359,7 +379,18 @@
         }).join("")}</div>`;
     }).join("");
   }
-  Object.assign(SP, { tagsQuestao, htmlQuestaoRevisao, htmlBarras, ROTULO_DIF });
+  function htmlBarrasAreas(porArea) {
+    const linhas = AREAS.filter(a => porArea[a.id] && porArea[a.id].t).map(a => {
+      const v = porArea[a.id], p = pct(v.a, v.t);
+      return `<div class="barra-linha">
+        <span>${esc(AREA_CURTO[a.id])}</span>
+        <div class="trilho" role="img" aria-label="${p}% de acertos em ${esc(a.nome)}"><i style="width:${p}%"></i></div>
+        <span class="bl-val">${v.a}/${v.t} (${p}%)</span>
+      </div>`;
+    });
+    return linhas.length ? `<div class="grupo-barras">${linhas.join("")}</div>` : "";
+  }
+  Object.assign(SP, { tagsQuestao, htmlQuestaoRevisao, htmlBarras, htmlBarrasAreas, ROTULO_DIF });
 
   /* ---------- eventos centrais ---------- */
   $("#nav").addEventListener("click", async e => {
@@ -400,9 +431,12 @@
     if (VIEWS_COM_HASH.includes(h) && SP.views[h] && h !== S.view && S.view !== "sim") ir(h);
   });
 
-  // Primeira tela: roda depois que todos os scripts registraram suas telas.
-  setTimeout(() => {
+  // Primeira tela: só depois que TODOS os scripts carregaram e registraram suas telas
+  // (DOMContentLoaded espera os scripts; um setTimeout poderia rodar cedo demais em conexões lentas).
+  const primeiraTela = () => {
     const h = (location.hash || "").replace("#", "");
     ir(["home", "ia", "banco", "erros", "historico"].includes(h) && SP.views[h] ? h : "home");
-  }, 0);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", primeiraTela);
+  else primeiraTela();
 })();

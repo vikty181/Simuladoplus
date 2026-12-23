@@ -289,7 +289,7 @@
             ${q.alternativas.map((a, j) => `<label><span>${LETRAS[j]}</span><textarea rows="2" data-alt="${LETRAS[j]}" data-i="${i}">${esc(a)}</textarea></label>`).join("")}
           </div>
           <div class="campos-duplos">
-            <label>Matéria<input list="dl-mat" data-field="materia" data-i="${i}" value="${esc(q.materia)}"></label>
+            <label>Matéria ou área<input list="dl-mat" data-field="materia" data-i="${i}" value="${esc(q.materia)}"></label>
             <label>Gabarito<select data-field="gabarito" data-i="${i}"><option value="">Não identificado</option>${LETRAS.slice(0, q.alternativas.length).map(l => `<option ${q.gabarito === l ? "selected" : ""}>${l}</option>`).join("")}</select></label>
             <label>Assunto (opcional)<input data-field="assunto" data-i="${i}" value="${esc(q.assunto)}" placeholder="Ex.: Ecologia"></label>
           </div>
@@ -358,8 +358,16 @@
     } catch (err) { toast("Não consegui ler essa imagem. Tente um arquivo PNG ou JPG."); }
   }
 
+  // Aceita matéria (Física) ou área de conhecimento (Ciências da Natureza)
+  function resolverMateria(valor) {
+    const v = String(valor || "").trim();
+    if (MATERIA_AREA[v]) return { materia: v, area: "" };
+    const a = areaPorNome(v);
+    if ($("#etapa").value !== "Personalizado" && a) return { materia: "", area: a.id };
+    return { materia: v, area: "" };
+  }
   const erroMateria = q => ($("#etapa").value === "Personalizado" ? null
-    : (MATERIA_AREA[q.materia.trim()] ? null : `matéria “${q.materia}” não é uma das matérias da etapa`));
+    : (MATERIA_AREA[q.materia.trim()] || areaPorNome(q.materia) ? null : `matéria ou área “${q.materia}” não reconhecida`));
 
   function importarNoBanco() {
     const etapa = $("#etapa").value;
@@ -370,7 +378,7 @@
     if (!Array.isArray(existentes)) existentes = [];
     const novas = validas.map(q => ({
       id: `pdf-${etapa.toLowerCase().replace(/\s/g, "")}-${q.ano || "sem-ano"}-${q.numero}-${Date.now().toString(36)}`,
-      etapa, materia: q.materia.trim(), ano: q.ano, fonte: q.fonte, assunto: q.assunto, texto: q.texto, imagem: q.imagem || "",
+      etapa, ...resolverMateria(q.materia), ano: q.ano, fonte: q.fonte, assunto: q.assunto, texto: q.texto, imagem: q.imagem || "",
       enunciado: q.enunciado, alternativas: q.alternativas, gabarito: q.gabarito, comentario: "", exemplo: false
     }));
     try {
@@ -417,13 +425,15 @@
 
   function iniciar() {
     $("#etapa").innerHTML = ETAPAS.map(e => `<option value="${esc(e.id)}" ${e.id === ETAPA_PADRAO ? "selected" : ""}>${esc(e.nome)}</option>`).join("");
-    $("#dl-mat").innerHTML = MATERIAS_PADRAO.map(m => `<option value="${esc(m)}">`).join("");
+    $("#dl-mat").innerHTML = MATERIAS_PADRAO.concat(AREAS.map(a => a.nome)).map(m => `<option value="${esc(m)}">`).join("");
+    const lm = $("#materia").closest("label");
+    if (lm && lm.firstChild && lm.firstChild.nodeType === 3) lm.firstChild.textContent = "Matéria ou área padrão ";
     // Campo extra (matéria por faixa de questão), inserido aqui para não precisar editar o HTML
     if (!$("#faixas")) {
       const l = document.createElement("label");
       l.innerHTML = `Matéria por faixa de questão (opcional)
-        <textarea id="faixas" rows="2" placeholder="Ex.: 1-22 Matemática; 23-30 Física; 31-38 Química; 39-45 Biologia"></textarea>
-        <span class="nota" style="margin:0;font-weight:400">Use quando a prova mistura matérias. Sem isso, todas as questões recebem a matéria padrão acima.</span>`;
+        <textarea id="faixas" rows="2" placeholder="Ex.: 1-22 Matemática; 23-45 Ciências da Natureza"></textarea>
+        <span class="nota" style="margin:0;font-weight:400">Use quando a prova mistura matérias. Em cada faixa você pode colocar uma matéria (Física) ou só a área (Ciências da Natureza). Sem isso, todas as questões recebem a matéria ou área padrão acima.</span>`;
       $(".campos-duplos").insertAdjacentElement("afterend", l);
     }
     $("#btn-extrair").addEventListener("click", lerFonte);

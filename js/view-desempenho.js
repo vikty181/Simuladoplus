@@ -4,7 +4,19 @@
 (() => {
   "use strict";
   const { S, app, LS, $, $$, esc, plural, pct, fmtN, fmtData, fmtTempo, embaralhar, cortar, lerLS, gravarLS, toast,
-    confirmar, todas, htmlBarras, htmlQuestaoRevisao, ir } = SP;
+    confirmar, todas, htmlBarras, htmlBarrasAreas, htmlQuestaoRevisao, rotuloMateria, ir } = SP;
+
+  // Simulados antigos não guardavam a área: ela é deduzida das matérias
+  function areasDeMateria(porMateria) {
+    const r = {};
+    Object.keys(porMateria || {}).forEach(m => {
+      const a = MATERIA_AREA[m];
+      if (!a) return;
+      const p = r[a.id] || (r[a.id] = { t: 0, a: 0 });
+      p.t += porMateria[m].t; p.a += porMateria[m].a;
+    });
+    return r;
+  }
 
   /* ==========================================================
      DESEMPENHO
@@ -42,8 +54,13 @@
     if (S.histEtapa && !etapasPresentes.some(e => e.id === S.histEtapa)) S.histEtapa = "";
     const h = S.histEtapa ? todos.filter(x => x.etapa === S.histEtapa) : todos;
 
-    const agg = {}, aggAssunto = {};
+    const agg = {}, aggArea = {}, aggAssunto = {};
     h.forEach(s => {
+      const pa = s.porArea || areasDeMateria(s.porMateria);
+      Object.keys(pa).forEach(id => {
+        const p = aggArea[id] || (aggArea[id] = { t: 0, a: 0 });
+        p.t += pa[id].t; p.a += pa[id].a;
+      });
       Object.keys(s.porMateria || {}).forEach(m => {
         const v = s.porMateria[m], p = agg[m] || (agg[m] = { t: 0, a: 0 });
         p.t += v.t; p.a += v.a;
@@ -84,10 +101,17 @@
         ${graficoEvolucao(recentes)}
       </div>` : ""}
 
+      ${Object.keys(aggArea).length ? `
       <div class="secao" ${recentes.length > 1 ? "" : 'style="margin-top:0"'}>
+        <h2>Aproveitamento por área de conhecimento</h2>
+        ${htmlBarrasAreas(aggArea)}
+      </div>` : ""}
+
+      ${Object.keys(agg).length ? `
+      <div class="secao" ${recentes.length > 1 || Object.keys(aggArea).length ? "" : 'style="margin-top:0"'}>
         <h2>Aproveitamento por matéria</h2>
         ${htmlBarras(agg)}
-      </div>
+      </div>` : ""}
 
       ${fracos.length ? `
       <div class="secao">
@@ -121,7 +145,7 @@
 
   function questoesComErro() {
     const erros = SP.lerErros();
-    return todas().filter(q => erros[q.id] && !q.exemplo).map(q => ({ q, n: erros[q.id].n || 1 }));
+    return todas().filter(q => erros[q.id] && !q.exemplo).map(q => ({ q, n: erros[q.id].n || 1, alts: erros[q.id].alts || null }));
   }
 
   function viewErros() {
@@ -141,7 +165,7 @@
     if (filtroErros.etapa && !etapasPresentes.some(e => e.id === filtroErros.etapa)) filtroErros.etapa = "";
     const lista = todasErr.filter(x => !filtroErros.etapa || x.q.etapa === filtroErros.etapa);
     const mats = {};
-    lista.forEach(x => { (mats[x.q.materia] = mats[x.q.materia] || []).push(x); });
+    lista.forEach(x => { const k = rotuloMateria(x.q); (mats[k] = mats[k] || []).push(x); });
     if (filtroErros.materia && !mats[filtroErros.materia]) filtroErros.materia = "";
     const nomes = Object.keys(mats).sort((a, b) => a.localeCompare(b, "pt-BR"));
     const visiveis = filtroErros.materia ? mats[filtroErros.materia] : lista;
@@ -169,16 +193,18 @@
       </div>
 
       <div id="lista-erros">
-        ${visiveis.length ? visiveis.sort((a, b) => b.n - a.n).map(({ q, n }) => `
+        ${visiveis.length ? visiveis.sort((a, b) => b.n - a.n).map(({ q, n, alts }) => `
         <details class="item">
           <summary>
-            <span class="tag">${esc(q.materia)}</span>
+            <span class="tag">${esc(rotuloMateria(q))}</span>
             <span class="tag suave">${esc(q.etapa)}</span>
             <span class="tag aviso">errou ${n}×</span>
+            ${alts ? `<span class="tag aviso">marcou ${Object.entries(alts).sort((a, b) => b[1] - a[1]).map(([L, c]) => `${L} (${c}×)`).join(", ")}</span>` : ""}
             <span class="resumo-q">${esc(cortar(q.enunciado.replace(/\s+/g, " "), 130))}</span>
           </summary>
           <div class="item-corpo">
-            ${htmlQuestaoRevisao(q, null)}
+            ${alts ? `<p class="nota">Alternativas erradas que você marcou: ${Object.entries(alts).sort((a, b) => b[1] - a[1]).map(([L, c]) => `<b>${L}</b> (${c} ${c === 1 ? "vez" : "vezes"})`).join(", ")}.</p>` : ""}
+            ${htmlQuestaoRevisao(q, null, alts)}
             <div class="acoes-item"><button type="button" class="btn suave mini" data-dominei="${esc(q.id)}">Já domino, tirar do caderno</button></div>
           </div>
         </details>`).join("") : `<div class="vazio">Nada neste filtro.</div>`}
@@ -208,7 +234,7 @@
     },
     "praticar-erros": () => {
       const qs = questoesComErro()
-        .filter(x => (!filtroErros.etapa || x.q.etapa === filtroErros.etapa) && (!filtroErros.materia || x.q.materia === filtroErros.materia))
+        .filter(x => (!filtroErros.etapa || x.q.etapa === filtroErros.etapa) && (!filtroErros.materia || rotuloMateria(x.q) === filtroErros.materia))
         .map(x => x.q);
       if (!qs.length) return;
       // Para praticar, usa a etapa das questões (se for uma só) para o histórico ficar coerente

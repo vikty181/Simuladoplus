@@ -3,9 +3,9 @@
    ========================================================== */
 (() => {
   "use strict";
-  const { S, app, LETRAS, LS, $, $$, esc, plural, pct, fmtN, fmtTempo, embaralhar, alternar, lerLS, gravarLS,
+  const { S, app, LETRAS, LS, $, $$, esc, pad, plural, pct, fmtN, fmtTempo, embaralhar, alternar, lerLS, gravarLS,
     toast, confirmar, todas, filtrar, usarExemplos, areasDaEtapa, materiasDaEtapa, daEtapa, tagsQuestao,
-    htmlQuestaoRevisao, htmlBarras, normalizarMaterias, ir } = SP;
+    htmlQuestaoRevisao, htmlBarras, htmlBarrasAreas, normalizarMaterias, ir, chaveMat, rotuloMateria } = SP;
 
   /* ==========================================================
      1. MONTAR SIMULADO
@@ -21,6 +21,7 @@
     const temIA = qs.some(q => q.ia);
     const areas = areasDaEtapa(cfg.etapa);
     const semMaterias = !areas.some(a => a.materias.length);
+    const temSoArea = (a) => cfg.etapa !== "Personalizado" && qs.some(q => !q.materia && q.area === a.id);
 
     app.innerHTML = `
     <section class="pagina">
@@ -64,6 +65,12 @@
                     <span>${esc(m)}</span>
                     <em class="n"></em>
                   </label>`).join("")}
+                ${temSoArea(a) ? `
+                  <label class="mat">
+                    <input type="checkbox" data-materia="${AREA_TOKEN(a.id)}">
+                    <span>Só da área (sem matéria definida)</span>
+                    <em class="n"></em>
+                  </label>` : ""}
               </div>` : ""}
             </div>`).join("")}
           ${cfg.etapa === "Personalizado" ? "" : `<p class="dica">Em Inglês e Espanhol, marque só a língua estrangeira que você escolheu na inscrição.</p>`}
@@ -79,6 +86,14 @@
             </select>
             <p class="dica">O banco e os anos disponíveis são filtrados pela etapa escolhida.</p>
           </div>
+
+          ${FORMATOS_PROVA[cfg.etapa] ? `
+          <fieldset id="bloco-montagem">
+            <legend>Montagem do simulado</legend>
+            <label class="radio"><input type="radio" name="montagem" value="livre"><span><b>Livre</b>: você escolhe matérias, quantidade e tempo.</span></label>
+            <label class="radio"><input type="radio" name="montagem" value="prova"><span><b>Formato da prova ${esc(cfg.etapa)}</b>: monta o caderno por dia e por área, como na prova real.</span></label>
+            <div id="opcoes-prova"></div>
+          </fieldset>` : ""}
 
           ${anos.length ? `
           <fieldset>
@@ -136,11 +151,74 @@
     sincronizarHome();
   }
 
+  /* ---------- formato da prova (ENEM, SSA 1, 2 e 3) ---------- */
+  const modoProva = () => S.cfg.montagem === "prova" && !!FORMATOS_PROVA[S.cfg.etapa];
+  const horas = (min) => `${Math.floor(min / 60)}h${min % 60 ? pad(min % 60) : ""}`;
+  const diasEscolhidos = (cfg) => {
+    const fmt = FORMATOS_PROVA[cfg.etapa];
+    return cfg.dia === "ambos" ? fmt.dias : fmt.dias.filter(d => d.id === (cfg.dia || "1"));
+  };
+
+  // Monta o caderno: para cada dia e área, na ordem da prova, sorteia (ou pega em ordem) as questões do banco.
+  function planejarProva(cfg, embaralhado) {
+    const dias = diasEscolhidos(cfg);
+    const pool = filtrar(cfg);
+    const qs = [], secoes = [], faltas = [];
+    let minutos = 0;
+    dias.forEach(dia => {
+      minutos += dia.minutos;
+      dia.areas.forEach(ar => {
+        const grupo = pool.filter(q => q.area === ar.id);
+        const ord = embaralhado && cfg.ordem === "aleatoria" ? embaralhar(grupo) : grupo;
+        const esc_ = ord.slice(0, ar.n);
+        secoes.push({
+          titulo: (dias.length > 1 ? dia.nome + " · " : "") + AREA_CURTO[ar.id],
+          area: ar.id, previstas: ar.n, inicio: qs.length, fim: qs.length + esc_.length - 1
+        });
+        qs.push(...esc_);
+        if (esc_.length < ar.n) faltas.push({ area: ar.id, faltam: ar.n - esc_.length });
+      });
+    });
+    const rotulo = `${cfg.etapa} · ${cfg.dia === "ambos" ? "2 dias" : (dias[0] ? dias[0].nome : "")}`;
+    return { qs, secoes: secoes.filter(s => s.fim >= s.inicio), faltas, minutos, rotulo };
+  }
+
+  function renderOpcoesProva() {
+    const el = $("#opcoes-prova");
+    if (!el) return;
+    if (!modoProva()) { el.innerHTML = ""; return; }
+    const cfg = S.cfg, fmt = FORMATOS_PROVA[cfg.etapa];
+    const dia = cfg.dia || "1";
+    const pool = filtrar(cfg), disp = {};
+    pool.forEach(q => { disp[q.area] = (disp[q.area] || 0) + 1; });
+    const lista = diasEscolhidos(cfg).map(d => `
+      <li><b>${esc(d.nome)}</b> · ${horas(d.minutos)}<br>
+        ${d.areas.map(a => {
+          const tem = disp[a.id] || 0;
+          return `<span style="${tem < a.n ? "color:var(--erro)" : ""}">${esc(AREA_CURTO[a.id])}: ${a.n} questões (no banco: ${tem})</span>`;
+        }).join(" · ")}</li>`).join("");
+    el.innerHTML = `
+      <div class="chips" role="radiogroup" aria-label="Dia da prova" style="margin:.6rem 0">
+        ${[["1", "1º dia"], ["2", "2º dia"], ["ambos", "Os 2 dias juntos"]].map(([v, t]) => `<label class="chip"><input type="radio" name="dia" value="${v}" ${dia === v ? "checked" : ""}><span>${t}</span></label>`).join("")}
+      </div>
+      <ul style="list-style:none;padding:0;margin:0 0 .6rem;display:grid;gap:.5rem;font-size:.92rem">${lista}</ul>
+      <label class="check"><input id="tempo-prova" type="checkbox" ${cfg.tempoProva === false ? "" : "checked"}><span>Usar o tempo da prova (cronômetro regressivo)</span></label>
+      ${dia === "ambos" ? `<p class="dica">Dica: na prova real os dias são separados. Fazer os 2 juntos soma o tempo dos dois.</p>` : ""}
+      <p class="dica">${esc(fmt.obs)}</p>
+      <p class="dica">A ordem das questões vale <i>dentro de cada área</i>. Use as matérias à esquerda para escolher a língua estrangeira (Inglês ou Espanhol).</p>`;
+  }
+
+  // matérias da área + a opção "só da área", quando ela aparece na tela
+  function itensDaArea(a) {
+    const tk = AREA_TOKEN(a.id);
+    return a.materias.concat($(`[data-materia="${tk}"]`) ? [tk] : []);
+  }
+
   function sincronizarHome() {
     const cfg = S.cfg;
     const base = filtrar(cfg, { ignorarMateria: true });
     const porMat = {};
-    base.forEach(q => { porMat[q.materia] = (porMat[q.materia] || 0) + 1; });
+    base.forEach(q => { const k = chaveMat(q); porMat[k] = (porMat[k] || 0) + 1; });
 
     $$("[data-materia]").forEach(el => {
       const m = el.dataset.materia;
@@ -151,10 +229,11 @@
     areasDaEtapa(cfg.etapa).forEach(a => {
       const box = $(`[data-area-check="${a.id}"]`);
       if (!box) return;
-      const marcadas = a.materias.filter(m => cfg.materias.includes(m)).length;
-      box.checked = a.materias.length > 0 && marcadas === a.materias.length;
-      box.indeterminate = marcadas > 0 && marcadas < a.materias.length;
-      const total = a.materias.reduce((s, m) => s + (porMat[m] || 0), 0);
+      const itens = itensDaArea(a);
+      const marcadas = itens.filter(m => cfg.materias.includes(m)).length;
+      box.checked = itens.length > 0 && marcadas === itens.length;
+      box.indeterminate = marcadas > 0 && marcadas < itens.length;
+      const total = itens.reduce((s, m) => s + (porMat[m] || 0), 0);
       box.closest("label").querySelector(".n").textContent = fmtN(total);
     });
     $$("[data-ano]").forEach(el => { el.checked = cfg.anos.includes(Number(el.dataset.ano)); });
@@ -172,6 +251,21 @@
     if (document.activeElement !== qtdEl) qtdEl.value = cfg.qtd;
     if (document.activeElement !== minEl) minEl.value = cfg.minutos;
 
+    $$('input[name="montagem"]').forEach(r => { r.checked = r.value === (cfg.montagem || "livre"); });
+    const prova = modoProva();
+    ["#qtd", "#tempo-on", "#minutos"].forEach(sel => { const e = $(sel); if (e) e.disabled = prova || (sel === "#minutos" && !cfg.tempo); });
+    const btTodas = $('[data-act="qtd-todas"]'); if (btTodas) btTodas.disabled = prova;
+    renderOpcoesProva();
+    if (prova) {
+      const p = planejarProva(cfg, false);
+      const previstas = p.secoes.reduce((s, x) => s + x.previstas, 0);
+      $("#resumo").innerHTML = p.qs.length
+        ? `<strong>${fmtN(p.qs.length)}</strong><span>de ${previstas} previstas na prova · ${horas(p.minutos)} de tempo${p.faltas.length ? ` · <b>faltam ${p.faltas.map(f => `${f.faltam} de ${AREA_CURTO[f.area]}`).join(", ")}</b> no seu banco` : ""}.</span>`
+        : `Seu banco não tem questões dessas áreas com os filtros atuais. Gere questões com IA, importe provas ou marque mais matérias.`;
+      $("#btn-iniciar").disabled = !p.qs.length;
+      return;
+    }
+
     const disp = filtrar(cfg).length;
     const n = Math.min(cfg.qtd, disp);
     $("#resumo").innerHTML = disp
@@ -182,8 +276,13 @@
 
   function iniciar(qsDadas, over = {}) {
     const cfg = S.cfg;
-    let qs = qsDadas;
-    if (!qs) {
+    let qs = qsDadas, prova = null;
+    if (!qs && modoProva()) {
+      prova = planejarProva(cfg, true);
+      if (!prova.qs.length) return;
+      qs = prova.qs;
+      if (prova.faltas.length) toast(`Faltaram questões no banco: ${prova.faltas.map(f => `${f.faltam} de ${AREA_CURTO[f.area]}`).join(", ")}. O simulado usa as que existem.`);
+    } else if (!qs) {
       const pool = filtrar(cfg);
       if (!pool.length) return;
       qs = (cfg.ordem === "aleatoria" ? embaralhar(pool) : pool).slice(0, Math.max(1, Math.min(cfg.qtd, pool.length)));
@@ -193,7 +292,9 @@
     S.sim = {
       qs, resp: {}, marc: new Set(), atual: 0,
       inicio: Date.now(),
-      limite: usaTempo ? cfg.minutos * 60 : null,
+      limite: prova ? (cfg.tempoProva === false ? null : prova.minutos * 60) : (usaTempo ? cfg.minutos * 60 : null),
+      secoes: prova ? prova.secoes : null,
+      rotulo: prova ? prova.rotulo : "",
       modo,
       timer: null
     };
@@ -212,6 +313,7 @@
     const revelar = sim.modo === "estudo" && !!marcada;
     const feitas = Object.keys(sim.resp).length;
     const acertou = marcada === q.gabarito;
+    const sec = sim.secoes && sim.secoes.find(s => i >= s.inicio && i <= s.fim);
 
     app.innerHTML = `
     <section class="pagina">
@@ -227,7 +329,7 @@
 
       <div class="sim-grade">
         <article class="questao">
-          <header class="q-meta">${tagsQuestao(q)}</header>
+          <header class="q-meta">${sec ? `<span class="tag">${esc(sec.titulo)} · ${i - sec.inicio + 1}/${sec.fim - sec.inicio + 1}</span>` : ""}${tagsQuestao(q)}</header>
           ${q.texto ? `<div class="texto-base">${esc(q.texto)}</div>` : ""}
           ${q.imagem ? `<figure class="figura"><img src="${esc(q.imagem)}" alt="Figura da questão"></figure>` : ""}
           <p class="enunciado">${esc(q.enunciado)}</p>
@@ -267,7 +369,9 @@
           <div class="cartao-linhas">
             ${sim.qs.map((qq, k) => {
               const r = sim.resp[qq.id];
-              return `<div class="linha ${k === i ? "atual" : ""} ${sim.marc.has(qq.id) ? "marcada" : ""}">
+              const sc = sim.secoes && sim.secoes.find(s => s.inicio === k);
+              const cab = sc ? `<div style="font:700 .74rem var(--ui);text-transform:uppercase;letter-spacing:.03em;color:var(--suave);margin:.7rem 0 .15rem .3rem">${esc(sc.titulo)}</div>` : "";
+              return `${cab}<div class="linha ${k === i ? "atual" : ""} ${sim.marc.has(qq.id) ? "marcada" : ""}">
                 <button type="button" class="num" data-ir="${k}" aria-label="Ir para a questão ${k + 1}">${k + 1}</button>
                 ${LETRAS.map((L, li) => {
                   if (li >= qq.alternativas.length) return `<span class="b vazia" aria-hidden="true"></span>`;
@@ -350,21 +454,28 @@
     const duracao = sim.limite ? Math.min(decorrido, sim.limite) : decorrido;
     const itens = sim.qs.map(q => {
       const resp = sim.resp[q.id] || null;
-      return { id: q.id, materia: q.materia, assunto: q.assunto, resp, gab: q.gabarito, ok: resp === q.gabarito };
+      return { id: q.id, materia: q.materia, area: q.area || "", assunto: q.assunto, resp, gab: q.gabarito, ok: resp === q.gabarito };
     });
     const acertos = itens.filter(x => x.ok).length;
     const respondidas = itens.filter(x => x.resp).length;
 
     // Histórico: só entram questões que não são de exemplo
-    const porMateria = {}, porAssunto = {};
+    const porMateria = {}, porArea = {}, porAssunto = {};
     let totalReal = 0, acertosReais = 0;
     itens.forEach((it, k) => {
       if (sim.qs[k].exemplo) return;
-      const p = porMateria[it.materia] || (porMateria[it.materia] = { t: 0, a: 0 });
-      p.t++; totalReal++;
-      if (it.ok) { p.a++; acertosReais++; }
+      totalReal++;
+      if (it.ok) acertosReais++;
+      if (it.materia) {
+        const p = porMateria[it.materia] || (porMateria[it.materia] = { t: 0, a: 0 });
+        p.t++; if (it.ok) p.a++;
+      }
+      if (it.area) {
+        const pr = porArea[it.area] || (porArea[it.area] = { t: 0, a: 0 });
+        pr.t++; if (it.ok) pr.a++;
+      }
       if (it.assunto) {
-        const ch = it.materia + " · " + it.assunto;
+        const ch = (it.materia || AREA_CURTO[it.area] || "Geral") + " · " + it.assunto;
         const pa = porAssunto[ch] || (porAssunto[ch] = { t: 0, a: 0 });
         pa.t++; if (it.ok) pa.a++;
       }
@@ -372,7 +483,7 @@
     const soExemplos = totalReal === 0;
     if (!soExemplos) {
       const hist = lerLS(LS.hist, []);
-      hist.unshift({ data: new Date().toISOString(), etapa: S.cfg.etapa, total: totalReal, acertos: acertosReais, duracao, porMateria, porAssunto });
+      hist.unshift({ data: new Date().toISOString(), etapa: S.cfg.etapa, total: totalReal, acertos: acertosReais, duracao, porMateria, porArea, porAssunto, prova: sim.rotulo || "" });
       gravarLS(LS.hist, hist.slice(0, 100));
     }
 
@@ -381,13 +492,19 @@
     itens.forEach((it, k) => {
       if (sim.qs[k].exemplo || !it.resp) return;
       if (it.ok) delete erros[it.id];
-      else erros[it.id] = { n: ((erros[it.id] && erros[it.id].n) || 0) + 1, em: new Date().toISOString() };
+      else {
+        const e = erros[it.id] || { n: 0 };
+        e.n = (e.n || 0) + 1; e.em = new Date().toISOString();
+        e.alts = e.alts || {};
+        e.alts[it.resp] = (e.alts[it.resp] || 0) + 1;      // ex.: { B: 2, D: 1 }
+        erros[it.id] = e;
+      }
     });
     gravarLS(LS.erros, erros);
 
     S.resultado = {
       total: itens.length, acertos, respondidas, duracao, itens,
-      qs: sim.qs, marcadas: Array.from(sim.marc), soExemplos
+      qs: sim.qs, marcadas: Array.from(sim.marc), rotulo: sim.rotulo || "", secoes: sim.secoes || null, soExemplos
     };
     S.filtroRev = "todas";
     S.sim = null;
@@ -401,12 +518,17 @@
     const r = S.resultado;
     const erradas = r.respondidas - r.acertos;
     const brancas = r.total - r.respondidas;
-    const porMat = {}, assuntosErrados = {};
+    const porMat = {}, porArea = {}, assuntosErrados = {};
     r.itens.forEach(it => {
-      const p = porMat[it.materia] || (porMat[it.materia] = { t: 0, a: 0 });
-      p.t++;
-      if (it.ok) p.a++;
-      else if (it.resp && it.assunto) { const ch = it.materia + " · " + it.assunto; assuntosErrados[ch] = (assuntosErrados[ch] || 0) + 1; }
+      if (it.materia) {
+        const p = porMat[it.materia] || (porMat[it.materia] = { t: 0, a: 0 });
+        p.t++; if (it.ok) p.a++;
+      }
+      if (it.area) {
+        const pr = porArea[it.area] || (porArea[it.area] = { t: 0, a: 0 });
+        pr.t++; if (it.ok) pr.a++;
+      }
+      if (!it.ok && it.resp && it.assunto) { const ch = (it.materia || AREA_CURTO[it.area] || "Geral") + " · " + it.assunto; assuntosErrados[ch] = (assuntosErrados[ch] || 0) + 1; }
     });
     const refazer = r.total - r.acertos;
     const reforco = Object.entries(assuntosErrados).sort((a, b) => b[1] - a[1]).slice(0, 6);
@@ -414,6 +536,7 @@
     app.innerHTML = `
     <section class="pagina">
       <div class="res-topo">
+        ${r.rotulo ? `<span class="tag">${esc(r.rotulo)}</span>` : ""}
         <h1>Você acertou ${r.acertos} de ${r.total}</h1>
         <p>${pct(r.acertos, r.total)}% de aproveitamento em ${fmtTempo(r.duracao)}. ${erradas} ${plural(erradas, "errada", "erradas")} e ${brancas} em branco.</p>
         <div class="acoes">
@@ -424,10 +547,28 @@
         ${r.soExemplos ? `<p class="nota">Este simulado usou só questões de exemplo, então não entrou no seu histórico de desempenho.</p>` : `<p class="nota">As questões que você errou foram para o seu <button type="button" class="link" data-act="ir-erros">caderno de erros</button>.</p>`}
       </div>
 
+      ${r.secoes && r.secoes.length ? `
+      <div class="secao">
+        <h2>Por parte da prova</h2>
+        <div class="grupo-barras">
+          ${r.secoes.map(s => {
+            const its = r.itens.slice(s.inicio, s.fim + 1), a = its.filter(x => x.ok).length, p = pct(a, its.length);
+            return `<div class="barra-linha"><span>${esc(s.titulo)}</span><div class="trilho" role="img" aria-label="${p}% de acertos"><i style="width:${p}%"></i></div><span class="bl-val">${a}/${its.length} (${p}%)</span></div>`;
+          }).join("")}
+        </div>
+      </div>` : ""}
+
+      ${Object.keys(porArea).length ? `
+      <div class="secao">
+        <h2>Desempenho por área de conhecimento</h2>
+        ${htmlBarrasAreas(porArea)}
+      </div>` : ""}
+
+      ${Object.keys(porMat).length ? `
       <div class="secao">
         <h2>Desempenho por matéria</h2>
         ${htmlBarras(porMat)}
-      </div>
+      </div>` : ""}
 
       ${reforco.length ? `
       <div class="secao">
@@ -461,7 +602,7 @@
       return `<details class="rev ${status}">
         <summary>
           <span class="rev-n">${k + 1}</span>
-          <span>${esc(q.materia)}</span>
+          <span>${esc(rotuloMateria(q))}</span>
           ${marcada ? `<span class="flag-rev">revisar</span>` : ""}
           <span class="rev-status">${rotulo}${it.resp && !it.ok ? ` (marcou ${it.resp}, certa ${it.gab})` : ""}${!it.resp ? ` (certa ${it.gab})` : ""}</span>
         </summary>
@@ -523,7 +664,7 @@
       gravarLS(LS.prefs, cfg); viewHome(); return true;
     }
     if (t.dataset.materia !== undefined) alternar(cfg.materias, t.dataset.materia, t.checked);
-    else if (t.dataset.areaCheck !== undefined) areasDaEtapa(cfg.etapa).find(a => a.id === t.dataset.areaCheck).materias.forEach(m => alternar(cfg.materias, m, t.checked));
+    else if (t.dataset.areaCheck !== undefined) itensDaArea(areasDaEtapa(cfg.etapa).find(a => a.id === t.dataset.areaCheck)).forEach(m => alternar(cfg.materias, m, t.checked));
     else if (t.dataset.ano !== undefined) alternar(cfg.anos, Number(t.dataset.ano), t.checked);
     else if (t.id === "ordem") cfg.ordem = t.value;
     else if (t.name === "modo") cfg.modo = t.value;
@@ -531,6 +672,9 @@
     else if (t.id === "exemplos-on") cfg.exemplos = t.checked;
     else if (t.id === "usar-provas") cfg.usarProvas = t.checked;
     else if (t.id === "usar-ia") cfg.usarIA = t.checked;
+    else if (t.name === "montagem") cfg.montagem = t.value;
+    else if (t.name === "dia") cfg.dia = t.value;
+    else if (t.id === "tempo-prova") cfg.tempoProva = t.checked;
     else return false;
     gravarLS(LS.prefs, cfg);
     sincronizarHome();

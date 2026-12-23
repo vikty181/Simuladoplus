@@ -5,7 +5,7 @@
 (() => {
   "use strict";
   const { S, app, LETRAS, LS, $, $$, esc, plural, fmtN, cortar, lerLS, gravarLS, toast, confirmar, baixar, novoId,
-    todas, custom, salvarCustom, invalidar, validarQuestao, htmlQuestaoRevisao, ir, ROTULO_DIF } = SP;
+    todas, custom, salvarCustom, invalidar, validarQuestao, htmlQuestaoRevisao, ir, ROTULO_DIF, rotuloMateria, chaveMat } = SP;
 
   const tipoOrigem = (q) => {
     if (q.exemplo) return "exemplo";
@@ -15,9 +15,14 @@
   };
   const ROTULO_ORIGEM = { exemplo: "exemplo", ia: "IA", prova: "prova", manual: "minha" };
 
+  function gruposArea(sel) {
+    return `<optgroup label="Por área de conhecimento (todas as matérias da área)">${AREAS.map(a => `<option value="area:${a.id}" ${sel === "area:" + a.id ? "selected" : ""}>${esc(AREA_CURTO[a.id])}</option>`).join("")}</optgroup>` +
+      `<optgroup label="Só a área (sem matéria definida)">${AREAS_SO_AREA.map(a => `<option value="${AREA_TOKEN(a.id)}" ${sel === AREA_TOKEN(a.id) ? "selected" : ""}>${esc(AREA_CURTO[a.id])} (só área)</option>`).join("")}</optgroup>`;
+  }
+
   function opcoesMateria(selecionada) {
-    const extras = Array.from(new Set(todas().filter(q => !MATERIA_AREA[q.materia]).map(q => q.materia))).sort((a, b) => a.localeCompare(b, "pt-BR"));
-    return `<option value="">Todas as matérias</option>` +
+    const extras = Array.from(new Set(todas().filter(q => q.materia && !MATERIA_AREA[q.materia]).map(q => q.materia))).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    return `<option value="">Todas as matérias e áreas</option>` + gruposArea(selecionada) +
       AREAS.map(a => `<optgroup label="${esc(a.nome)}">${a.materias.map(m => `<option ${selecionada === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</optgroup>`).join("") +
       (extras.length ? `<optgroup label="${esc(AREA_PERSONALIZADA.nome)}">${extras.map(m => `<option ${selecionada === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</optgroup>` : "");
   }
@@ -80,10 +85,10 @@
     const { busca, materia, etapa, origem, limite } = S.banco;
     const termo = busca.trim().toLowerCase();
     const achadas = todas().filter(q =>
-      (!materia || q.materia === materia) &&
+      (!materia || (materia.startsWith("area:") ? q.area === materia.slice(5) : chaveMat(q) === materia)) &&
       (!etapa || (q.exemplo ? false : q.etapa === etapa)) &&
       (!origem || tipoOrigem(q) === origem) &&
-      (!termo || (q.enunciado + " " + q.assunto + " " + q.fonte + " " + q.materia).toLowerCase().includes(termo))
+      (!termo || (q.enunciado + " " + q.assunto + " " + q.fonte + " " + rotuloMateria(q)).toLowerCase().includes(termo))
     );
     const mostrar = achadas.slice(0, limite);
 
@@ -91,7 +96,7 @@
       ${mostrar.map(q => `
         <details class="item">
           <summary>
-            <span class="tag">${esc(q.materia)}</span>
+            <span class="tag">${esc(rotuloMateria(q))}</span>
             ${q.exemplo ? "" : `<span class="tag suave">${esc(q.etapa)}</span>`}
             ${q.ano ? `<span class="tag suave">${q.ano}</span>` : ""}
             ${q.ia ? `<span class="tag ia">IA</span>` : (q.exemplo ? `<span class="tag aviso">exemplo</span>` : `<span class="tag suave">${ROTULO_ORIGEM[tipoOrigem(q)]}</span>`)}
@@ -129,7 +134,7 @@
           </select>
         </label>
         <label>Matéria
-          <input name="materia" type="text" list="dl-materias" required placeholder="Escolha ou digite" value="${esc(q.materia || "")}">
+          <input name="materia" type="text" list="dl-materias" placeholder="Escolha ou digite (ou deixe vazio e escolha a área)" value="${esc(q.materia || "")}">
           <datalist id="dl-materias">${MATERIAS_PADRAO.map(m => `<option value="${esc(m)}">`).join("")}</datalist>
         </label>
         <label>Ano da prova (opcional)
@@ -137,6 +142,12 @@
         </label>
       </div>
       <p class="dica">Em SSA e ENEM a matéria precisa ser uma da lista. Na etapa Personalizado você pode digitar qualquer nome.</p>
+      <label>Área de conhecimento (use quando não souber a matéria)
+        <select name="area">
+          <option value="">Definida pela matéria</option>
+          ${AREAS.map(a => `<option value="${a.id}" ${q.area === a.id ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}
+        </select>
+      </label>
       <label>Fonte (opcional)
         <input name="fonte" type="text" placeholder="UPE – SSA 2023, questão 12" value="${esc(q.fonte || "")}">
       </label>
@@ -185,6 +196,7 @@
         id: existente ? existente.id : novoId(),
         etapa: f.get("etapa"),
         materia: String(f.get("materia") || "").trim(),
+        area: f.get("area") || "",
         ano: f.get("ano") || null,
         fonte: f.get("fonte"),
         assunto: f.get("assunto"),
@@ -215,7 +227,7 @@
     d.innerHTML = `
     <form id="f-import">
       <h2>Importar questões (JSON)</h2>
-      <p class="nota">Cole uma lista de questões ou escolha um arquivo .json. Use “Baixar modelo” para ver o formato. Questões com o mesmo <code>id</code> substituem as que já estão salvas.</p>
+      <p class="nota">Cole uma lista de questões ou escolha um arquivo .json. Use “Baixar modelo” para ver o formato. Em vez de <code>materia</code> você pode informar <code>area</code>: <code>linguagens</code>, <code>humanas</code>, <code>matematica</code> ou <code>natureza</code>. Questões com o mesmo <code>id</code> substituem as que já estão salvas.</p>
       <label>Arquivo
         <input type="file" id="arq-json" accept=".json,application/json">
       </label>
